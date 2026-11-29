@@ -27,12 +27,6 @@ runs:
         node-version: ${{ inputs.node-version }}
         check-latest: true
         registry-url: ${{ inputs.registry-url }}
-    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-      with:
-        path: ~/.bun/install/cache
-        key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-        restore-keys: |
-          bun-cache-${{ runner.os }}-
     - shell: bash
       run: bun install --frozen-lockfile
     # Vercel also checks the repository ID, branch, event, and workflow claims.

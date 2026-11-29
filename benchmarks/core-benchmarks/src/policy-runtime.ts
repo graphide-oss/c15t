@@ -127,7 +127,7 @@ const runOperationChild = async function runOperationChild(
 	outFile: string
 ): Promise<MetricSampleSet> {
 	const scriptPath = fileURLToPath(import.meta.url);
-	await new Promise<void>((resolveChild, rejectChild) => {
+	await new Promise<void>((resolve, reject) => {
 		const child = spawn(process.execPath, [...process.execArgv, scriptPath], {
 			env: {
 				...process.env,
@@ -137,12 +137,12 @@ const runOperationChild = async function runOperationChild(
 			},
 			stdio: ['ignore', 'inherit', 'inherit'],
 		});
-		child.on('error', rejectChild);
+		child.on('error', reject);
 		child.on('exit', (code) => {
 			if (code === 0) {
-				resolveChild();
+				resolve();
 			} else {
-				rejectChild(
+				reject(
 					new Error(`Policy operation worker ${name} exited with code ${code}`)
 				);
 			}
