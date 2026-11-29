@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { runCommand } from './browser-process';
@@ -42,16 +43,29 @@ export const installBrowsers = async function installBrowsers(
 	root = '.',
 	withDependencies = false
 ) {
+	const depsMarker = join(tmpdir(), '.c15t-playwright-deps-installed');
 	for (const [version, cli] of browserInstallations(root)) {
+		const versionMarker = join(tmpdir(), `.c15t-playwright-v-${version}`);
+		const needsDeps = withDependencies && !existsSync(depsMarker);
+		if (existsSync(versionMarker) && !needsDeps) {
+			process.stdout.write(
+				`Chromium for Playwright ${version} already installed.\n`
+			);
+			continue;
+		}
 		process.stdout.write(`Installing Chromium for Playwright ${version}.\n`);
 		// oxlint-disable-next-line no-await-in-loop -- Apt and browser installations share locks.
 		await runCommand([
 			'bun',
 			cli,
 			'install',
-			...(withDependencies ? ['--with-deps'] : []),
+			...(needsDeps ? ['--with-deps'] : []),
 			'chromium',
 		]);
+		writeFileSync(versionMarker, `${version}\n`);
+		if (needsDeps) {
+			writeFileSync(depsMarker, `${version}\n`);
+		}
 	}
 };
 

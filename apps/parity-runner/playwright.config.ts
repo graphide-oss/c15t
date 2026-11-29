@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os';
+
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -42,5 +44,7 @@ export default defineConfig({
 		headless: true,
 		trace: 'retain-on-failure',
 	},
-	workers: process.env.CI ? 1 : undefined,
+	workers: process.env.CI
+		? Math.min(4, Math.max(1, Math.floor(availableParallelism() / 4)))
+		: undefined,
 });

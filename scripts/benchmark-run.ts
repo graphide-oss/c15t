@@ -9,7 +9,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import {
@@ -91,6 +91,163 @@ const env = {
 const roundDirectory = (round: number, arm: BenchmarkArm) =>
 	join(report, 'rounds', String(round + 1), arm);
 
+interface ParallelBrowserBench {
+	basePort: number;
+	concurrency: number;
+	dir: string;
+	groups: readonly (readonly string[])[];
+	outputSubdir: string;
+}
+
+const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
+	'@c15t/astro-browser-bench': {
+		basePort: 4510,
+		concurrency: 4,
+		dir: 'benchmarks/astro-browser-bench',
+		groups: [
+			['ssr-manifest', 'ssr-deferred', 'repeat-visitor'],
+			['scripts', 'repeat-visitor-scripts'],
+			['ssr'],
+			['baseline'],
+		],
+		outputSubdir: 'browser-runtime/astro',
+	},
+	'@c15t/nextjs-browser-bench': {
+		basePort: 4430,
+		concurrency: 5,
+		dir: 'benchmarks/nextjs-browser-bench',
+		groups: [
+			['typical-install'],
+			['ssr'],
+			['saved-consent-accept'],
+			['saved-consent-reject'],
+			['manifest-ssr'],
+			['manifest-client'],
+			['client'],
+			['baseline'],
+		],
+		outputSubdir: 'browser-runtime/nextjs',
+	},
+	'@c15t/nuxt-browser-bench': {
+		basePort: 4490,
+		concurrency: 5,
+		dir: 'benchmarks/nuxt-browser-bench',
+		groups: [
+			['baseline', 'baseline-client'],
+			['ssr'],
+			['ssr-manifest'],
+			['client'],
+			['client-manifest'],
+			['repeat-visitor'],
+		],
+		outputSubdir: 'browser-runtime/nuxt',
+	},
+	'@c15t/react-browser-bench': {
+		basePort: 4410,
+		concurrency: 6,
+		dir: 'benchmarks/react-browser-bench',
+		groups: [
+			['policy-fresh'],
+			['policy-reject'],
+			['policy-notice'],
+			['policy-none'],
+			['policy-repeat'],
+			['saved-consent-accept'],
+			['saved-consent-reject'],
+			['full-ui'],
+			['banner-css'],
+			['css-banner-modules'],
+			['headless'],
+			['baseline'],
+		],
+		outputSubdir: 'browser-runtime/react',
+	},
+	'@c15t/sveltekit-browser-bench': {
+		basePort: 4470,
+		concurrency: 5,
+		dir: 'benchmarks/sveltekit-browser-bench',
+		groups: [
+			['repeat-visitor-scripts'],
+			['scripts'],
+			['repeat-visitor'],
+			['client-manifest'],
+			['client'],
+			['ssr-manifest'],
+			['ssr'],
+			['baseline-client'],
+			['baseline'],
+		],
+		outputSubdir: 'browser-runtime/sveltekit',
+	},
+	'@c15t/tanstack-start-browser-bench': {
+		basePort: 4450,
+		concurrency: 5,
+		dir: 'benchmarks/tanstack-start-browser-bench',
+		groups: [
+			['saved-consent-accept'],
+			['saved-consent-reject'],
+			['manifest-ssr-proxy'],
+			['manifest-ssr'],
+			['ssr-stream'],
+			['ssr'],
+			['manifest-client'],
+			['client'],
+			['baseline'],
+		],
+		outputSubdir: 'browser-runtime/tanstack-start',
+	},
+};
+
+const runParallelBrowserBench = async function runParallelBrowserBench(
+	cwd: string,
+	sha: string,
+	bench: ParallelBrowserBench
+) {
+	const outDir = join(cwd, '.benchmarks/head', bench.outputSubdir);
+	mkdirSync(outDir, { recursive: true });
+	const limit = Math.min(
+		bench.concurrency,
+		Math.max(1, Math.floor(availableParallelism() / 2))
+	);
+	let cursor = 0;
+	const slots = Math.max(1, Math.min(limit, bench.groups.length));
+	await Promise.all(
+		Array.from({ length: slots }, async () => {
+			while (cursor < bench.groups.length) {
+				const index = cursor;
+				cursor += 1;
+				const group = bench.groups[index];
+				if (!group) {
+					continue;
+				}
+				const port = String(bench.basePort + index);
+				for (const scenario of group) {
+					// oxlint-disable-next-line no-await-in-loop -- Scenarios in the same build group share a port and build directory.
+					await runCommand(
+						[
+							'bunx',
+							'tsx',
+							'scripts/run-bench.ts',
+							'--scenario',
+							scenario,
+							'--port',
+							port,
+						],
+						{
+							cwd: join(cwd, bench.dir),
+							env: {
+								...env,
+								BENCH_OUTPUT_DIR: outDir,
+								GITHUB_SHA: sha,
+							},
+						}
+					);
+				}
+			}
+		})
+	);
+};
+
 const measure = async function measure(
 	cwd: string,
 	sha: string,
@@ -101,6 +258,10 @@ const measure = async function measure(
 		`Measuring ${arm} ${sha} (round ${round + 1} of ${rounds}) with the ${mode} suite at ${backendLatencyMs} ms backend latency.\n`
 	);
 	rmSync(join(cwd, '.benchmarks/head'), { force: true, recursive: true });
+	const parallelBench =
+		packages.length === 1 && !only.length && !skip.length
+			? parallelBrowserBenches[packages[0] ?? '']
+			: undefined;
 	if (mode === 'examples') {
 		// The examples themselves are product code at each revision, so the
 		// head's harness measures each checkout's own examples through
@@ -118,6 +279,8 @@ const measure = async function measure(
 			],
 			{ cwd: root, env: { ...env, GITHUB_SHA: sha } }
 		);
+	} else if (parallelBench) {
+		await runParallelBrowserBench(cwd, sha, parallelBench);
 	} else {
 		await runCommand(
 			[
@@ -154,6 +317,34 @@ try {
 	// dependency lockfiles and build configuration remain at their own revision.
 	// Record this overlay instead of pretending it is a pristine baseline tree.
 	replaceBenchmarkFixtures(root, base);
+	if (mode !== 'examples') {
+		const buildConcurrency = Math.max(4, Math.min(12, availableParallelism()));
+		const buildFilters = packages.map((name) => `--filter=${name}...`);
+		await Promise.all([
+			runCommand(
+				[
+					'bun',
+					'turbo',
+					'run',
+					'build',
+					`--concurrency=${buildConcurrency}`,
+					...buildFilters,
+				],
+				{ cwd: base, env }
+			),
+			runCommand(
+				[
+					'bun',
+					'turbo',
+					'run',
+					'build',
+					`--concurrency=${buildConcurrency}`,
+					...buildFilters,
+				],
+				{ cwd: root, env }
+			),
+		]);
+	}
 	writeFileSync(
 		join(report, 'provenance.json'),
 		JSON.stringify(
