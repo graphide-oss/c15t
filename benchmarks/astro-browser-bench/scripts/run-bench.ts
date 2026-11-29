@@ -191,8 +191,11 @@ const allScenarios = [
 	path: string;
 }[];
 
-const scenarios = scenarioFilter
-	? allScenarios.filter((scenario) => scenario.name === scenarioFilter)
+const requestedScenarios = scenarioFilter
+	? new Set(scenarioFilter.split(',').map((entry) => entry.trim()))
+	: null;
+const scenarios = requestedScenarios
+	? allScenarios.filter((scenario) => requestedScenarios.has(scenario.name))
 	: allScenarios;
 
 if (scenarioFilter && scenarios.length === 0) {
@@ -1085,12 +1088,11 @@ const run = async function run() {
 			const server = startServer(build);
 			try {
 				await waitForServer();
-				await scenarios
-					.filter((scenario) => scenario.build === build)
-					.reduce<Promise<void>>(async (previousScenario, scenario) => {
-						await previousScenario;
-						await measureScenario(browser, scenario);
-					}, Promise.resolve());
+				await Promise.all(
+					scenarios
+						.filter((scenario) => scenario.build === build)
+						.map((scenario) => measureScenario(browser, scenario))
+				);
 			} finally {
 				const stopFailure = await stopServer(server);
 				failure ??= stopFailure;

@@ -1242,6 +1242,90 @@ const runSavedConsentVisit = async function runSavedConsentVisit(
 	});
 };
 
+const runTypicalInstallIteration = async function runTypicalInstallIteration(
+	browser: PlaywrightTypes.Browser,
+	name: typeof typicalInstallScenario.name,
+	path: string,
+	allVendorKeys: readonly string[],
+	measured: boolean
+) {
+	let freshSample: NextjsBrowserSample | undefined;
+	let repeatSample: NextjsBrowserSample | undefined;
+	let returningSample: NextjsBrowserSample | undefined;
+	let cookie: string | undefined;
+	const context = await browser.newContext({ baseURL: BASE_URL });
+	let storageState: Awaited<ReturnType<typeof context.storageState>>;
+	try {
+		const page = await context.newPage();
+		await applyPageProfile(context, page);
+		await page.addInitScript(acceptClickRecorderScript);
+		const metrics = await collectScenarioMetrics(page, name, path);
+		assertSampleBannerState(metrics, name, 'fresh');
+		await waitForVendors(page, ['gtag']);
+		await page.evaluate(scriptQuietExpression(1000));
+		const beforeAccept = await readTypicalVendors(page);
+		const saved = waitForConsentSaveResponse(page);
+		const interactionLatencyMs = await measureInteractionLatency(page, name);
+		await waitForVendors(page, allVendorKeys);
+		const afterAccept = await readTypicalVendors(page);
+		if (measured) {
+			freshSample = {
+				...metrics,
+				interactionLatencyMs,
+				scenario: name,
+				typicalInstall: firstVisitVendorMetrics(beforeAccept, afterAccept),
+			};
+		}
+
+		await saved;
+		await waitForStoredConsent(page);
+		storageState = await context.storageState();
+		cookie = toCookieHeader(storageState.cookies);
+		const repeatMetrics = await collectScenarioMetrics(
+			page,
+			name,
+			path,
+			'settled'
+		);
+		assertSampleBannerState(repeatMetrics, `${name}-repeat`, 'saved-accept');
+		await waitForVendors(page, allVendorKeys);
+		const repeatRead = await readTypicalVendors(page);
+		if (measured) {
+			repeatSample = {
+				...repeatMetrics,
+				scenario: `${name}-repeat`,
+				typicalInstall: returningVendorMetrics(repeatRead),
+			};
+		}
+	} finally {
+		await context.close();
+	}
+
+	const returningContext = await browser.newContext({
+		baseURL: BASE_URL,
+		storageState,
+	});
+	try {
+		const page = await returningContext.newPage();
+		await applyPageProfile(returningContext, page);
+		const metrics = await collectScenarioMetrics(page, name, path, 'settled');
+		assertSampleBannerState(metrics, `${name}-returning`, 'saved-accept');
+		await waitForVendors(page, allVendorKeys);
+		const read = await readTypicalVendors(page);
+		if (measured) {
+			returningSample = {
+				...metrics,
+				scenario: `${name}-returning`,
+				typicalInstall: returningVendorMetrics(read),
+			};
+		}
+	} finally {
+		await returningContext.close();
+	}
+
+	return { cookie, freshSample, repeatSample, returningSample };
+};
+
 /**
  * Typical install. Each iteration is a first visit (banner, gtag, idle JS
  * weight, then accept-all and the two marketing vendors), a reload in the
@@ -1258,103 +1342,44 @@ const runTypicalInstallScenario = async function runTypicalInstallScenario(
 	let lastCookie: string | undefined;
 	const allVendorKeys = typicalVendors.map((vendor) => vendor.key);
 	await resetFixtureCounts();
-	for (let index = 0; index < warmupIterations + iterations; index += 1) {
-		const measured = index >= warmupIterations;
-		// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-		const context = await browser.newContext({ baseURL: BASE_URL });
-		let storageState: Awaited<ReturnType<typeof context.storageState>>;
-		try {
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const page = await context.newPage();
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await applyPageProfile(context, page);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await page.addInitScript(acceptClickRecorderScript);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const metrics = await collectScenarioMetrics(page, name, path);
-			assertSampleBannerState(metrics, name, 'fresh');
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await waitForVendors(page, ['gtag']);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await page.evaluate(scriptQuietExpression(1000));
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const beforeAccept = await readTypicalVendors(page);
-			const saved = waitForConsentSaveResponse(page);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const interactionLatencyMs = await measureInteractionLatency(page, name);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await waitForVendors(page, allVendorKeys);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const afterAccept = await readTypicalVendors(page);
-			if (measured) {
-				fresh.push({
-					...metrics,
-					interactionLatencyMs,
-					scenario: name,
-					typicalInstall: firstVisitVendorMetrics(beforeAccept, afterAccept),
-				});
-			}
-
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await saved;
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await waitForStoredConsent(page);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			storageState = await context.storageState();
-			lastCookie = toCookieHeader(storageState.cookies);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const repeatMetrics = await collectScenarioMetrics(
-				page,
-				name,
-				path,
-				'settled'
-			);
-			assertSampleBannerState(repeatMetrics, `${name}-repeat`, 'saved-accept');
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await waitForVendors(page, allVendorKeys);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const repeatRead = await readTypicalVendors(page);
-			if (measured) {
-				repeat.push({
-					...repeatMetrics,
-					scenario: `${name}-repeat`,
-					typicalInstall: returningVendorMetrics(repeatRead),
-				});
-			}
-		} finally {
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await context.close();
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-		const returningContext = await browser.newContext({
-			baseURL: BASE_URL,
-			storageState,
-		});
-		try {
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const page = await returningContext.newPage();
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await applyPageProfile(returningContext, page);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const metrics = await collectScenarioMetrics(page, name, path, 'settled');
-			assertSampleBannerState(metrics, `${name}-returning`, 'saved-accept');
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await waitForVendors(page, allVendorKeys);
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			const read = await readTypicalVendors(page);
-			if (measured) {
-				returning.push({
-					...metrics,
-					scenario: `${name}-returning`,
-					typicalInstall: returningVendorMetrics(read),
-				});
-			}
-		} finally {
-			// oxlint-disable-next-line no-await-in-loop -- Samples run sequentially.
-			await returningContext.close();
-		}
+	for (let index = 0; index < warmupIterations; index += 1) {
+		// oxlint-disable-next-line no-await-in-loop -- Warmup runs sequentially before parallel sampling.
+		const outcome = await runTypicalInstallIteration(
+			browser,
+			name,
+			path,
+			allVendorKeys,
+			false
+		);
+		lastCookie = outcome.cookie ?? lastCookie;
 	}
+	let remaining = iterations;
+	const workers = Math.min(3, Math.max(1, iterations));
+	await Promise.all(
+		Array.from({ length: workers }, async () => {
+			while (remaining > 0) {
+				remaining -= 1;
+				// oxlint-disable-next-line no-await-in-loop -- Worker runs one isolated iteration at a time.
+				const outcome = await runTypicalInstallIteration(
+					browser,
+					name,
+					path,
+					allVendorKeys,
+					true
+				);
+				if (outcome.freshSample) {
+					fresh.push(outcome.freshSample);
+				}
+				if (outcome.repeatSample) {
+					repeat.push(outcome.repeatSample);
+				}
+				if (outcome.returningSample) {
+					returning.push(outcome.returningSample);
+				}
+				lastCookie = outcome.cookie ?? lastCookie;
+			}
+		})
+	);
 	const fixtureCounts = await readFixtureCounts();
 	writeScenarioResult({
 		browserVersion: browser.version(),

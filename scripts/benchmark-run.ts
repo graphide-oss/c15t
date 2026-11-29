@@ -105,8 +105,8 @@ const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
 		concurrency: 4,
 		dir: 'benchmarks/astro-browser-bench',
 		groups: [
-			['ssr-manifest', 'ssr-deferred', 'repeat-visitor'],
-			['scripts', 'repeat-visitor-scripts'],
+			['ssr-manifest,ssr-deferred,repeat-visitor'],
+			['scripts,repeat-visitor-scripts'],
 			['ssr'],
 			['baseline'],
 		],
@@ -144,7 +144,7 @@ const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
 	},
 	'@c15t/react-browser-bench': {
 		basePort: 4410,
-		concurrency: 8,
+		concurrency: 11,
 		dir: 'benchmarks/react-browser-bench',
 		groups: [
 			['policy-fresh'],
@@ -204,10 +204,7 @@ const runParallelBrowserBench = async function runParallelBrowserBench(
 ) {
 	const outDir = join(cwd, '.benchmarks/head', bench.outputSubdir);
 	mkdirSync(outDir, { recursive: true });
-	const limit = Math.min(
-		bench.concurrency,
-		Math.max(1, Math.floor(availableParallelism() * 0.75))
-	);
+	const limit = Math.min(bench.concurrency, Math.max(1, availableParallelism()));
 	let cursor = 0;
 	const slots = Math.max(1, Math.min(limit, bench.groups.length));
 	await Promise.all(

@@ -16,7 +16,7 @@ mkdirSync('.ci-reports', { recursive: true });
 
 const poolLimit = Math.min(
 	5,
-	Math.max(2, Math.floor(availableParallelism() / 3))
+	Math.max(4, Math.floor(availableParallelism() / 2))
 );
 
 const runPool = async function runPool<Item>(
