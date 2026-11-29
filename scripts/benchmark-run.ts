@@ -204,7 +204,10 @@ const runParallelBrowserBench = async function runParallelBrowserBench(
 ) {
 	const outDir = join(cwd, '.benchmarks/head', bench.outputSubdir);
 	mkdirSync(outDir, { recursive: true });
-	const limit = Math.min(bench.concurrency, Math.max(1, availableParallelism()));
+	const limit = Math.min(
+		bench.concurrency,
+		Math.max(1, availableParallelism())
+	);
 	let cursor = 0;
 	const slots = Math.max(1, Math.min(limit, bench.groups.length));
 	await Promise.all(
