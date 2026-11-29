@@ -84,7 +84,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           built: ${{ inputs.built || false }}
-          browsers: 'true'
+          browsers: ${{ matrix.package != '@c15t/core-benchmarks' && 'true' || 'false' }}
       - name: Measure base and head in alternating rounds
         env:
           BENCHMARK_BASE_REF: ${{ needs.plan.outputs.base_sha }}

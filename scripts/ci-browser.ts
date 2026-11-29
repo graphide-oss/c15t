@@ -69,7 +69,9 @@ const groupExampleTargets = function groupExampleTargets(
 		list.push(target);
 		grouped.set(group, list);
 	}
-	return [...grouped.values()].sort((left, right) => right.length - left.length);
+	return [...grouped.values()].sort(
+		(left, right) => right.length - left.length
+	);
 };
 
 const check = async function check(
@@ -164,13 +166,7 @@ const runStarters = async function runStarters() {
 	await runPool(targets, poolLimit, async (target) => {
 		await check(
 			`${target} starter`,
-			[
-				'bun',
-				'run',
-				'--cwd',
-				'internals/fixtures/acceptance',
-				'test:starters',
-			],
+			['bun', 'run', '--cwd', 'internals/fixtures/acceptance', 'test:starters'],
 			{ ...process.env, STARTER_TARGET: target }
 		);
 	});

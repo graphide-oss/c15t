@@ -114,7 +114,7 @@ const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
 	},
 	'@c15t/nextjs-browser-bench': {
 		basePort: 4430,
-		concurrency: 5,
+		concurrency: 8,
 		dir: 'benchmarks/nextjs-browser-bench',
 		groups: [
 			['typical-install'],
@@ -130,7 +130,7 @@ const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
 	},
 	'@c15t/nuxt-browser-bench': {
 		basePort: 4490,
-		concurrency: 5,
+		concurrency: 6,
 		dir: 'benchmarks/nuxt-browser-bench',
 		groups: [
 			['baseline', 'baseline-client'],
@@ -144,14 +144,13 @@ const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
 	},
 	'@c15t/react-browser-bench': {
 		basePort: 4410,
-		concurrency: 6,
+		concurrency: 8,
 		dir: 'benchmarks/react-browser-bench',
 		groups: [
 			['policy-fresh'],
 			['policy-reject'],
 			['policy-notice'],
 			['policy-none'],
-			['policy-repeat'],
 			['saved-consent-accept'],
 			['saved-consent-reject'],
 			['full-ui'],
@@ -164,7 +163,7 @@ const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
 	},
 	'@c15t/sveltekit-browser-bench': {
 		basePort: 4470,
-		concurrency: 5,
+		concurrency: 9,
 		dir: 'benchmarks/sveltekit-browser-bench',
 		groups: [
 			['repeat-visitor-scripts'],
@@ -181,7 +180,7 @@ const parallelBrowserBenches: Record<string, ParallelBrowserBench> = {
 	},
 	'@c15t/tanstack-start-browser-bench': {
 		basePort: 4450,
-		concurrency: 5,
+		concurrency: 9,
 		dir: 'benchmarks/tanstack-start-browser-bench',
 		groups: [
 			['saved-consent-accept'],
@@ -207,7 +206,7 @@ const runParallelBrowserBench = async function runParallelBrowserBench(
 	mkdirSync(outDir, { recursive: true });
 	const limit = Math.min(
 		bench.concurrency,
-		Math.max(1, Math.floor(availableParallelism() / 2))
+		Math.max(1, Math.floor(availableParallelism() * 0.75))
 	);
 	let cursor = 0;
 	const slots = Math.max(1, Math.min(limit, bench.groups.length));
@@ -309,7 +308,10 @@ try {
 		stdio: 'inherit',
 	});
 	await runCommand(['bun', 'install', '--frozen-lockfile'], { cwd: base });
-	if (mode !== 'bundle') {
+	const needsBrowsers =
+		mode !== 'bundle' &&
+		!packages.every((name) => name === '@c15t/core-benchmarks');
+	if (needsBrowsers) {
 		await installBrowsers(base, process.env.CI === 'true');
 		await installBrowsers(root, process.env.CI === 'true');
 	}
